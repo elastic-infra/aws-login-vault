@@ -27,6 +27,8 @@ const (
 	envAutoLogin = "AWS_LOGIN_VAULT_AUTO_LOGIN"
 
 	sourceIdentityAuto = "auto"
+
+	maxPolicyARNs = 10
 )
 
 const (
@@ -56,6 +58,7 @@ type exportOptions struct {
 	roleSessionName string
 	sourceIdentity  string
 	roleDuration    time.Duration
+	policyARNs      []string
 	autoLogin       bool
 }
 
@@ -81,8 +84,13 @@ func registerCredentialFlags(cmd *cobra.Command, opts *exportOptions) {
 	cmd.Flags().StringVar(&opts.roleSessionName, "role-session-name", "", "RoleSessionName override (default: derived from sub)")
 	cmd.Flags().StringVar(&opts.sourceIdentity, "source-identity", "", `SourceIdentity for AssumeRole. "auto" derives from sub; any other value is sent literally`)
 	cmd.Flags().DurationVar(&opts.roleDuration, "role-duration", 0, "AssumeRole DurationSeconds (default 1h)")
+	cmd.Flags().StringArrayVar(&opts.policyARNs, "policy-arn", nil,
+		fmt.Sprintf("managed policy ARN to pass as an AssumeRole session policy (repeatable, up to %d; requires --role)", maxPolicyARNs))
 	cmd.Flags().BoolVar(&opts.autoLogin, "auto-login", os.Getenv(envAutoLogin) == "1",
 		"run login automatically if the profile is not authenticated (requires a local GUI session)")
+	cmd.PreRunE = func(*cobra.Command, []string) error {
+		return validateRoleOptions(*opts)
+	}
 }
 
 func runExport(ctx context.Context, sf *storeFlags, opts exportOptions) error {
@@ -100,6 +108,21 @@ func runExport(ctx context.Context, sf *storeFlags, opts exportOptions) error {
 		return err
 	}
 	return writeCredentials(creds, opts.format)
+}
+
+// validateRoleOptions rejects --policy-arn without --role, which would
+// otherwise hand out the unrestricted base session.
+func validateRoleOptions(opts exportOptions) error {
+	if len(opts.policyARNs) == 0 {
+		return nil
+	}
+	if opts.roleARN == "" {
+		return errors.New("--policy-arn requires --role")
+	}
+	if len(opts.policyARNs) > maxPolicyARNs {
+		return fmt.Errorf("--policy-arn accepts at most %d ARNs, got %d", maxPolicyARNs, len(opts.policyARNs))
+	}
+	return nil
 }
 
 // resolveCredentials returns the credentials to hand out for opts: the base
@@ -253,7 +276,7 @@ func prepareAssumedSession(ctx context.Context, store *keychain.Store, base *key
 	if err != nil {
 		return nil, err
 	}
-	cacheKey := keychain.AssumedKey(opts.profile, opts.roleARN, sourceIdentity)
+	cacheKey := keychain.AssumedKey(opts.profile, opts.roleARN, sourceIdentity, opts.policyARNs)
 
 	if cached, err := store.LoadAssumed(cacheKey); err == nil {
 		if time.Until(cached.Expiration) > sts.AssumedExpiryWindow {
@@ -296,6 +319,7 @@ func prepareAssumedSession(ctx context.Context, store *keychain.Store, base *key
 		RoleSessionName: opts.roleSessionName,
 		SourceIdentity:  sourceIdentity,
 		Duration:        opts.roleDuration,
+		PolicyARNs:      opts.policyARNs,
 	})
 	if err != nil {
 		return nil, assumeRoleErrorWithHint(err, sourceIdentity)

@@ -97,10 +97,10 @@ aws-login-vault [--backend B] list
 aws-login-vault [--backend B] export  [--profile NAME] [--format json|env]
                                       [--role ARN] [--role-session-name NAME]
                                       [--source-identity auto|<val>] [--role-duration DUR]
-                                      [--auto-login]
+                                      [--policy-arn ARN]... [--auto-login]
 aws-login-vault [--backend B] server  [--profile NAME] [--role ARN] [--role-session-name NAME]
                                       [--source-identity auto|<val>] [--role-duration DUR]
-                                      [--auto-login] [-- command [args...]]
+                                      [--policy-arn ARN]... [--auto-login] [-- command [args...]]
 aws-login-vault [--backend B] show    PROFILE [--reveal]
 ```
 
@@ -123,6 +123,7 @@ aws-login-vault [--backend B] show    PROFILE [--reveal]
 | `--role-session-name` | Override RoleSessionName | derived from `sub` |
 | `--source-identity` | `auto` (derived from `sub`) or any literal value | unset (SetSourceIdentity is not sent) |
 | `--role-duration` | DurationSeconds for AssumeRole | 1h |
+| `--policy-arn` | Managed policy ARN passed as an AssumeRole session policy. Repeatable, up to 10. Requires `--role`; inline policies are not supported | unset |
 | `--auto-login` | Run login automatically when unauthenticated (rejected over SSH) | enable globally with `AWS_LOGIN_VAULT_AUTO_LOGIN=1` |
 
 ### Store backend
@@ -153,11 +154,11 @@ Like `login`, auto-login refuses to overwrite an existing session when the new `
 
 ### AssumeRole cache
 
-`export --role` results are cached in the store under the key `assumed/<profile>/<sha256(role-arn)>[/<source-identity>]`. AssumeRole is rerun once fewer than 5 minutes remain (the aws-vault style strategy). `logout` also drops every assumed entry tied to the profile.
+`export --role` results are cached in the store under the key `assumed/<profile>/<sha256(role-arn[, policy-arns...])>[/<source-identity>]`. AssumeRole is rerun once fewer than 5 minutes remain (the aws-vault style strategy). `logout` also drops every assumed entry tied to the profile.
 
 ### `server` (ECS credential server)
 
-`server` runs a local ECS container credential server bound to `127.0.0.1` on a random port, an alternative to `credential_process` for long-running tooling. Each request re-fetches and refreshes credentials, so the consumer never has to deal with expiry. It accepts the same `--role` / `--source-identity` / `--role-duration` / `--auto-login` flags as `export`.
+`server` runs a local ECS container credential server bound to `127.0.0.1` on a random port, an alternative to `credential_process` for long-running tooling. Each request re-fetches and refreshes credentials, so the consumer never has to deal with expiry. It accepts the same `--role` / `--source-identity` / `--role-duration` / `--policy-arn` / `--auto-login` flags as `export`.
 
 Two modes, selected by whether a command is given (a leading `--` is optional; use it when the command has its own flags):
 
@@ -181,6 +182,7 @@ In exec mode the child inherits the two `AWS_CONTAINER_*` variables (plus `AWS_R
 | `--role-session-name` | Override RoleSessionName | derived from `sub` |
 | `--source-identity` | `auto` (derived from `sub`) or any literal value | unset (SetSourceIdentity is not sent) |
 | `--role-duration` | DurationSeconds for AssumeRole | 1h |
+| `--policy-arn` | Managed policy ARN passed as an AssumeRole session policy. Repeatable, up to 10. Requires `--role`; inline policies are not supported | unset |
 | `--auto-login` | Run login automatically when unauthenticated (rejected over SSH) | enable globally with `AWS_LOGIN_VAULT_AUTO_LOGIN=1` |
 
 ## Inspecting the store

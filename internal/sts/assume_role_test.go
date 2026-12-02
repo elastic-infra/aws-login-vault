@@ -1,9 +1,70 @@
 package sts
 
 import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
+
+const assumeRoleResponseXML = `<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleResult>` +
+	`<Credentials><AccessKeyId>AKID</AccessKeyId><SecretAccessKey>SECRET</SecretAccessKey>` +
+	`<SessionToken>TOKEN</SessionToken><Expiration>2030-01-01T00:00:00Z</Expiration></Credentials>` +
+	`</AssumeRoleResult></AssumeRoleResponse>`
+
+func TestAssumeRole_PolicyARNs(t *testing.T) {
+	tests := []struct {
+		name       string
+		policyARNs []string
+	}{
+		{name: "none", policyARNs: nil},
+		{name: "two", policyARNs: []string{"arn:aws:iam::1:policy/A", "arn:aws:iam::1:policy/B"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var form url.Values
+			hc := smithyhttp.ClientDoFunc(func(req *http.Request) (*http.Response, error) {
+				body, err := io.ReadAll(req.Body)
+				if err != nil {
+					return nil, err
+				}
+				if form, err = url.ParseQuery(string(body)); err != nil {
+					return nil, err
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"text/xml"}},
+					Body:       io.NopCloser(strings.NewReader(assumeRoleResponseXML)),
+					Request:    req,
+				}, nil
+			})
+			_, err := AssumeRole(t.Context(), AssumeRoleInput{
+				Config:          aws.Config{Region: "us-east-1", HTTPClient: hc},
+				Base:            BaseSession{Credentials: aws.Credentials{AccessKeyID: "a", SecretAccessKey: "s"}},
+				RoleARN:         "arn:aws:iam::1:role/R",
+				RoleSessionName: "alice",
+				PolicyARNs:      tt.policyARNs,
+			})
+			if err != nil {
+				t.Fatalf("AssumeRole: %v", err)
+			}
+			for i, want := range tt.policyARNs {
+				key := fmt.Sprintf("PolicyArns.member.%d.arn", i+1)
+				if got := form.Get(key); got != want {
+					t.Errorf("%s = %q, want %q", key, got, want)
+				}
+			}
+			if key := fmt.Sprintf("PolicyArns.member.%d.arn", len(tt.policyARNs)+1); form.Has(key) {
+				t.Errorf("unexpected %s in request", key)
+			}
+		})
+	}
+}
 
 func TestDeriveRoleSessionName(t *testing.T) {
 	tests := []struct {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -171,9 +172,15 @@ func (s *Store) List() ([]string, error) {
 }
 
 // AssumedKey builds the keychain entry key for a cached AssumeRole result.
-// Format: assumed/<profile>/<sha256(role-arn)>[/<source-identity>]
-func AssumedKey(profile, roleARN, sourceIdentity string) string {
-	h := sha256.Sum256([]byte(roleARN))
+// Format: assumed/<profile>/<sha256(role-arn[, policy-arns...])>[/<source-identity>]
+// Policy ARNs are sorted so that flag order does not split the cache.
+func AssumedKey(profile, roleARN, sourceIdentity string, policyARNs []string) string {
+	hashInput := roleARN
+	if len(policyARNs) > 0 {
+		sorted := slices.Sorted(slices.Values(policyARNs))
+		hashInput += "\x00" + strings.Join(sorted, "\x00")
+	}
+	h := sha256.Sum256([]byte(hashInput))
 	key := assumedPrefix + profile + "/" + hex.EncodeToString(h[:])
 	if sourceIdentity != "" {
 		key += "/" + sourceIdentity
