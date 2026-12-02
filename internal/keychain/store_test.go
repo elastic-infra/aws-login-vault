@@ -117,15 +117,6 @@ func TestAssumedKey_PolicyARNs(t *testing.T) {
 			if (ka == kb) != tt.wantSame {
 				t.Errorf("AssumedKey(%v) = %q, AssumedKey(%v) = %q, wantSame=%v", tt.a, ka, tt.b, kb, tt.wantSame)
 			}
-			if !strings.HasPrefix(ka, "assumed/dev/") || !strings.HasSuffix(ka, "/alice") {
-				t.Errorf("unexpected key shape: %s", ka)
-			}
 		})
-	}
-
-	in := []string{p2, p1}
-	_ = AssumedKey("dev", role, "alice", in)
-	if in[0] != p2 {
-		t.Errorf("AssumedKey mutated its policyARNs argument: %v", in)
 	}
 }

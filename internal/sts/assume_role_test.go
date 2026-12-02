@@ -9,32 +9,13 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
-type captureHTTPClient struct {
-	form url.Values
-}
-
-func (c *captureHTTPClient) Do(req *http.Request) (*http.Response, error) {
-	body, err := io.ReadAll(req.Body)
-	if err != nil {
-		return nil, err
-	}
-	c.form, err = url.ParseQuery(string(body))
-	if err != nil {
-		return nil, err
-	}
-	const resp = `<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleResult>` +
-		`<Credentials><AccessKeyId>AKID</AccessKeyId><SecretAccessKey>SECRET</SecretAccessKey>` +
-		`<SessionToken>TOKEN</SessionToken><Expiration>2030-01-01T00:00:00Z</Expiration></Credentials>` +
-		`</AssumeRoleResult></AssumeRoleResponse>`
-	return &http.Response{
-		StatusCode: http.StatusOK,
-		Header:     http.Header{"Content-Type": []string{"text/xml"}},
-		Body:       io.NopCloser(strings.NewReader(resp)),
-		Request:    req,
-	}, nil
-}
+const assumeRoleResponseXML = `<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleResult>` +
+	`<Credentials><AccessKeyId>AKID</AccessKeyId><SecretAccessKey>SECRET</SecretAccessKey>` +
+	`<SessionToken>TOKEN</SessionToken><Expiration>2030-01-01T00:00:00Z</Expiration></Credentials>` +
+	`</AssumeRoleResult></AssumeRoleResponse>`
 
 func TestAssumeRole_PolicyARNs(t *testing.T) {
 	tests := []struct {
@@ -46,7 +27,22 @@ func TestAssumeRole_PolicyARNs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			hc := &captureHTTPClient{}
+			var form url.Values
+			hc := smithyhttp.ClientDoFunc(func(req *http.Request) (*http.Response, error) {
+				body, err := io.ReadAll(req.Body)
+				if err != nil {
+					return nil, err
+				}
+				if form, err = url.ParseQuery(string(body)); err != nil {
+					return nil, err
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"text/xml"}},
+					Body:       io.NopCloser(strings.NewReader(assumeRoleResponseXML)),
+					Request:    req,
+				}, nil
+			})
 			_, err := AssumeRole(t.Context(), AssumeRoleInput{
 				Config:          aws.Config{Region: "us-east-1", HTTPClient: hc},
 				Base:            BaseSession{Credentials: aws.Credentials{AccessKeyID: "a", SecretAccessKey: "s"}},
@@ -59,11 +55,11 @@ func TestAssumeRole_PolicyARNs(t *testing.T) {
 			}
 			for i, want := range tt.policyARNs {
 				key := fmt.Sprintf("PolicyArns.member.%d.arn", i+1)
-				if got := hc.form.Get(key); got != want {
+				if got := form.Get(key); got != want {
 					t.Errorf("%s = %q, want %q", key, got, want)
 				}
 			}
-			if key := fmt.Sprintf("PolicyArns.member.%d.arn", len(tt.policyARNs)+1); hc.form.Has(key) {
+			if key := fmt.Sprintf("PolicyArns.member.%d.arn", len(tt.policyARNs)+1); form.Has(key) {
 				t.Errorf("unexpected %s in request", key)
 			}
 		})

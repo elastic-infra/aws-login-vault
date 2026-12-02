@@ -84,17 +84,18 @@ func registerCredentialFlags(cmd *cobra.Command, opts *exportOptions) {
 	cmd.Flags().StringVar(&opts.roleSessionName, "role-session-name", "", "RoleSessionName override (default: derived from sub)")
 	cmd.Flags().StringVar(&opts.sourceIdentity, "source-identity", "", `SourceIdentity for AssumeRole. "auto" derives from sub; any other value is sent literally`)
 	cmd.Flags().DurationVar(&opts.roleDuration, "role-duration", 0, "AssumeRole DurationSeconds (default 1h)")
-	cmd.Flags().StringArrayVar(&opts.policyARNs, "policy-arn", nil, "managed policy ARN to pass as an AssumeRole session policy (repeatable, up to 10; requires --role)")
+	cmd.Flags().StringArrayVar(&opts.policyARNs, "policy-arn", nil,
+		fmt.Sprintf("managed policy ARN to pass as an AssumeRole session policy (repeatable, up to %d; requires --role)", maxPolicyARNs))
 	cmd.Flags().BoolVar(&opts.autoLogin, "auto-login", os.Getenv(envAutoLogin) == "1",
 		"run login automatically if the profile is not authenticated (requires a local GUI session)")
+	cmd.PreRunE = func(*cobra.Command, []string) error {
+		return validateRoleOptions(*opts)
+	}
 }
 
 func runExport(ctx context.Context, sf *storeFlags, opts exportOptions) error {
 	if opts.format != formatJSON && opts.format != formatEnv {
 		return fmt.Errorf("unknown --format %q (expected json or env)", opts.format)
-	}
-	if err := validateRoleOptions(opts); err != nil {
-		return err
 	}
 
 	store, err := openStore(sf)
