@@ -52,6 +52,9 @@ func newServerCmd(sf *storeFlags) *cobra.Command {
 }
 
 func runServer(ctx context.Context, sf *storeFlags, opts exportOptions, args []string) error {
+	if err := validateRoleOptions(opts); err != nil {
+		return err
+	}
 	store, err := openStore(sf)
 	if err != nil {
 		return err

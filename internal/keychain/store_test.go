@@ -42,7 +42,7 @@ func TestAssumedKey(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := AssumedKey(tt.profile, tt.role, tt.identity)
+			got := AssumedKey(tt.profile, tt.role, tt.identity, nil)
 			if got != tt.want {
 				t.Errorf("AssumedKey = %q, want %q", got, tt.want)
 			}
@@ -85,12 +85,47 @@ func TestParseBackend(t *testing.T) {
 }
 
 func TestAssumedKey_DifferentRolesProduceDifferentHashes(t *testing.T) {
-	a := AssumedKey("dev", "arn:aws:iam::1:role/A", "")
-	b := AssumedKey("dev", "arn:aws:iam::1:role/B", "")
+	a := AssumedKey("dev", "arn:aws:iam::1:role/A", "", nil)
+	b := AssumedKey("dev", "arn:aws:iam::1:role/B", "", nil)
 	if a == b {
 		t.Errorf("expected different keys, got identical: %s", a)
 	}
 	if !strings.HasPrefix(a, "assumed/dev/") || !strings.HasPrefix(b, "assumed/dev/") {
 		t.Errorf("missing assumed/dev/ prefix: %s, %s", a, b)
+	}
+}
+
+func TestAssumedKey_PolicyARNs(t *testing.T) {
+	const role = "arn:aws:iam::1:role/A"
+	const p1 = "arn:aws:iam::1:policy/P1"
+	const p2 = "arn:aws:iam::1:policy/P2"
+
+	tests := []struct {
+		name     string
+		a, b     []string
+		wantSame bool
+	}{
+		{name: "empty slice equals nil", a: nil, b: []string{}, wantSame: true},
+		{name: "order independent", a: []string{p1, p2}, b: []string{p2, p1}, wantSame: true},
+		{name: "different sets differ", a: []string{p1}, b: []string{p1, p2}, wantSame: false},
+		{name: "policies differ from none", a: nil, b: []string{p1}, wantSame: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ka := AssumedKey("dev", role, "alice", tt.a)
+			kb := AssumedKey("dev", role, "alice", tt.b)
+			if (ka == kb) != tt.wantSame {
+				t.Errorf("AssumedKey(%v) = %q, AssumedKey(%v) = %q, wantSame=%v", tt.a, ka, tt.b, kb, tt.wantSame)
+			}
+			if !strings.HasPrefix(ka, "assumed/dev/") || !strings.HasSuffix(ka, "/alice") {
+				t.Errorf("unexpected key shape: %s", ka)
+			}
+		})
+	}
+
+	in := []string{p2, p1}
+	_ = AssumedKey("dev", role, "alice", in)
+	if in[0] != p2 {
+		t.Errorf("AssumedKey mutated its policyARNs argument: %v", in)
 	}
 }

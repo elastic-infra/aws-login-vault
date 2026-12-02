@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	awssts "github.com/aws/aws-sdk-go-v2/service/sts"
+	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
 )
 
 const (
@@ -33,6 +34,7 @@ type AssumeRoleInput struct {
 	RoleSessionName string        // empty → derived from Base.SessionARN
 	SourceIdentity  string        // empty → SetSourceIdentity not sent
 	Duration        time.Duration // zero → DefaultAssumeRoleDuration
+	PolicyARNs      []string      // managed session policies; empty → not sent
 }
 
 type AssumeRoleOutput struct {
@@ -78,6 +80,9 @@ func AssumeRole(ctx context.Context, in AssumeRoleInput) (*AssumeRoleOutput, err
 	}
 	if in.SourceIdentity != "" {
 		input.SourceIdentity = aws.String(in.SourceIdentity)
+	}
+	for _, arn := range in.PolicyARNs {
+		input.PolicyArns = append(input.PolicyArns, ststypes.PolicyDescriptorType{Arn: aws.String(arn)})
 	}
 
 	resp, err := client.AssumeRole(ctx, input)
